@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>GOLD BOT Wins - admin</title>
+<style>
+  :root { --bg:#0b0d12; --panel:#141821; --line:#262c38; --text:#eef1f6; --muted:#97a0b0; --gold:#f2c14e;
+          --green:#2fbf71; --red:#e5484d; --amber:#f5a524; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, Segoe UI, sans-serif; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:18px; color:var(--gold); }
+  header .muted { margin-left:auto; }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin-bottom:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; overflow-x:auto; }
+  .grid .card { margin:0; }
+  .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .v { font-size:20px; font-weight:700; margin-top:2px; font-variant-numeric:tabular-nums; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  .pos { color:var(--green); } .neg { color:var(--red); }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:var(--red); }
+  .dot.on { background:var(--green); }
+  #lock { max-width:340px; margin:12vh auto; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:26px; }
+  #lock input { width:100%; padding:12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:16px; }
+  #lock button, .btn { margin-top:12px; width:100%; padding:12px; border:0; border-radius:8px; background:var(--gold); color:#1a1300; font-weight:700; font-size:15px; cursor:pointer; }
+  .btn { width:auto; margin:0; padding:7px 12px; font-size:13px; background:#202633; color:var(--text); border:1px solid var(--line); }
+  #err { color:var(--red); min-height:1.3em; margin-top:10px; font-size:14px; }
+  @media (max-width:600px) { main { padding:10px; } .grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } .v { font-size:17px; } th, td { padding:6px 5px; } }
+</style>
+</head>
+<body>
+<form id="lock" onsubmit="unlock(event)">
+  <h1 style="margin:0 0 4px;color:var(--gold);font-size:20px">GOLD BOT Wins</h1>
+  <div class="muted" style="margin-bottom:16px">Admin (view only)</div>
+  <input type="password" id="pw" placeholder="Admin password" autocomplete="current-password" autofocus>
+  <button type="submit" id="go">Unlock</button>
+  <div id="err"></div>
+</form>
+<div id="app" style="display:none">
+  <header><h1>GOLD BOT Wins · admin</h1><span class="muted" id="upd"></span><button class="btn" onclick="lockNow()">Lock</button></header>
+  <main id="view"></main>
+</div>
+<script>
+const DATA_URL = "https://raw.githubusercontent.com/two3four/goldbotwins-data/main/admin.enc.json";   // set by pages_sync.py (locked admin data in the data repo)
+const $ = id => document.getElementById(id);
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const hex = s => Uint8Array.from(s.match(/../g).map(h => parseInt(h, 16)));
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const cls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
+const c$ = v => `<span class="${cls(v)}">${v > 0 ? "+" : v < 0 ? "-" : ""}$${Math.abs(v / 100).toFixed(2)} <small class="muted">(${Math.round(v).toLocaleString()} c)</small></span>`;
+const p$ = v => `$${(v / 100).toFixed(2)} <small class="muted">(${Math.round(v).toLocaleString()} c)</small>`;
+const pct = (w, n) => n ? Math.round(100 * w / n) + "%" : "–";
+const BOT = {"7": "#7 fade", "8": "#8 burst", "10": "#10 micro", "11": "#11 fib", "manual": "Manual", "other": "Other"};
+let KEY = null, timer = null;
+
+async function fetchBox() {
+  const r = await fetch(DATA_URL + "?t=" + Date.now(), {cache: "no-store"});
+  if (!r.ok) throw new Error("no admin data uploaded yet");
+  return r.json();
+}
+async function deriveKey(pw, box) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name: "PBKDF2", salt: hex(box.salt), iterations: box.iter, hash: "SHA-256"},
+                                 base, {name: "AES-GCM", length: 256}, true, ["decrypt"]);
+}
+async function openBox(box, key) {
+  const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: b64(box.iv)}, key, b64(box.ct));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+async function unlock(e) {
+  e && e.preventDefault();
+  $("err").textContent = ""; $("go").disabled = true; $("go").textContent = "Unlocking…";
+  try {
+    const box = await fetchBox();
+    const key = await deriveKey($("pw").value, box);
+    const data = await openBox(box, key);           // wrong password -> decrypt throws
+    KEY = {key, salt: box.salt};
+    sessionStorage.setItem("gbw_k", JSON.stringify({salt: box.salt,
+      raw: Array.from(new Uint8Array(await crypto.subtle.exportKey("raw", key)))}));
+    show(data);
+  } catch (err) {
+    $("err").textContent = String(err.message || err).includes("no admin") ? "No admin data online yet." : "Wrong password.";
+  }
+  $("go").disabled = false; $("go").textContent = "Unlock"; $("pw").value = "";
+}
+async function refresh() {
+  try {
+    const box = await fetchBox();
+    if (box.salt !== KEY.salt) return lockNow("The admin password was changed - unlock again.");
+    show(await openBox(box, KEY.key));
+  } catch (e) { $("upd").textContent = "could not refresh: " + (e.message || e); }
+}
+function lockNow(msg) {
+  KEY = null; sessionStorage.removeItem("gbw_k"); clearInterval(timer);
+  $("app").style.display = "none"; $("lock").style.display = ""; $("err").textContent = msg || "";
+}
+function sumDays(a, from) {
+  const per = {}, t = {trades: 0, wins: 0, net: 0};
+  for (const [day, bots] of Object.entries(a.days || {})) {
+    if (day < from) continue;
+    for (const [b, s] of Object.entries(bots)) {
+      const p = per[b] || (per[b] = {trades: 0, wins: 0, net: 0});
+      p.trades += s.trades; p.wins += s.wins; p.net += s.net; t.trades += s.trades; t.wins += s.wins; t.net += s.net;
+    }
+  }
+  return {per, t};
+}
+function show(d) {
+  $("lock").style.display = "none"; $("app").style.display = "";
+  clearInterval(timer); timer = setInterval(refresh, 120000);
+  const S = d.summary || {}, A = S.accounts || [], today = S.today || "", win = S.window_days || 14;
+  const d7 = today ? new Date(new Date(today + "T12:00:00") - 6 * 864e5).toISOString().slice(0, 10) : "";
+  const X = A.map(a => { const allS = sumDays(a, "0000"); return {a, t: sumDays(a, today).t, w: sumDays(a, d7).t, all: allS.t, allS}; });
+  const tot = k => X.reduce((x, s) => x + s[k].net, 0), n = k => X.reduce((x, s) => x + s[k].trades, 0), w = k => X.reduce((x, s) => x + s[k].wins, 0);
+  const bal = A.reduce((x, a) => x + a.balance, 0), eq = A.reduce((x, a) => x + a.equity, 0);
+  const card = (k, v, h) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div>${h ? `<div class="muted">${h}</div>` : ""}</div>`;
+  const mins = Math.round((Date.now() / 1000 - d.updated) / 60);
+  $("upd").textContent = `data from the laptop ${mins <= 0 ? "just now" : mins + " min ago"}`;
+  const openRows = A.flatMap(a => a.open.map(o => `<tr><td>${esc(a.name)}</td><td>${esc(BOT[o.bot] || o.bot)}</td><td>${o.side}</td><td>${o.lots}</td><td>${o.open}</td><td>${o.sl}</td><td>${o.tp}</td><td>${c$(o.pl)}</td></tr>`));
+  const bots = [...new Set(X.flatMap(s => Object.keys(s.allS.per)))].sort((x, y) => (+x || 99) - (+y || 99));
+  const days = [...new Set(A.flatMap(a => Object.keys(a.days || {})))].sort().reverse();
+  const dnet = (a, day) => Object.values((a.days || {})[day] || {}).reduce((x, s) => x + s.net, 0);
+  $("view").innerHTML = `
+    ${mins > 30 ? `<div class="card" style="border-color:#6b4e17;color:#f3d08a">Data is ${mins} min old - is the laptop on and the START ALL window open?</div>` : ""}
+    <div class="grid">
+      ${card(`Balance · ${A.length} accounts`, p$(bal))}
+      ${card("Equity", p$(eq), "open trades: " + c$(eq - bal))}
+      ${card("Today", c$(tot("t")), `${n("t")} trades · ${pct(w("t"), n("t"))} win`)}
+      ${card("Last 7 days", c$(tot("w")), `${n("w")} trades · ${pct(w("w"), n("w"))} win`)}
+      ${card(`Last ${win} days`, c$(tot("all")), `${n("all")} trades · ${pct(w("all"), n("all"))} win`)}
+    </div>
+    <div class="card"><h2>Bots</h2><table><tr><th>Bot</th><th>State</th><th>Last check</th></tr>
+      ${(d.bots || []).map(b => `<tr><td><span class="dot ${b.running ? "on" : ""}"></span>${esc(b.name)}</td><td>${b.running ? (b.algo === false ? "running · ALGO OFF" : "running") : "OFF"}</td><td style="white-space:normal">${esc(b.event)}</td></tr>`).join("")}</table></div>
+    <div class="card"><h2>Accounts</h2><table><tr><th>Account</th><th>Balance</th><th>Equity</th><th>Today</th><th>7 days</th><th>${win} days</th></tr>
+      ${X.map(s => `<tr><td><b>${esc(s.a.name)}</b><div class="muted">${esc(s.a.account)} · ${s.a.mode === "MAIN" ? "main bots" : s.a.mode === "COPY" ? "copies main" : "own bots"}</div></td><td>${p$(s.a.balance)}${s.a.cash_today ? `<div class="muted">deposit/withdraw today ${c$(s.a.cash_today)}</div>` : ""}</td><td>${p$(s.a.equity)}</td><td>${c$(s.t.net)}<div class="muted">${s.t.trades} tr · ${pct(s.t.wins, s.t.trades)}</div></td><td>${c$(s.w.net)}</td><td>${c$(s.all.net)}</td></tr>`).join("")}</table></div>
+    <div class="card"><h2>Open trades</h2>${openRows.length ? `<table><tr><th>Account</th><th>Bot</th><th>Side</th><th>Lots</th><th>Open</th><th>SL</th><th>TP</th><th>P/L</th></tr>${openRows.join("")}</table>` : `<div class="muted">No open trades.</div>`}</div>
+    <div class="card"><h2>Profit per bot (${win} days)</h2><table><tr><th>Bot</th>${A.map(a => `<th>${esc(a.name)}</th>`).join("")}<th>All</th></tr>
+      ${bots.map(b => { const all = X.reduce((x, s) => x + (s.allS.per[b]?.net || 0), 0); return `<tr><td><b>${esc(BOT[b] || b)}</b></td>${X.map(s => { const p = s.allS.per[b]; return `<td>${p ? c$(p.net) + `<div class="muted">${p.trades} tr · ${pct(p.wins, p.trades)}</div>` : "–"}</td>`; }).join("")}<td><b>${c$(all)}</b></td></tr>`; }).join("")}</table></div>
+    <div class="card"><h2>Profit by day (Pakistan time)</h2><table><tr><th>Day</th>${A.map(a => `<th>${esc(a.name)}</th>`).join("")}<th>All</th></tr>
+      ${days.map(day => `<tr><td>${day}</td>${A.map(a => `<td>${(a.days || {})[day] ? c$(dnet(a, day)) : "–"}</td>`).join("")}<td><b>${c$(A.reduce((x, a) => x + dnet(a, day), 0))}</b></td></tr>`).join("")}</table></div>
+    <div class="muted">View only. To start/stop bots or change settings use the dashboard on the laptop (http://127.0.0.1:8765/admin). Refreshes every 2 min; the laptop uploads every 10 min.</div>`;
+}
+(async () => {                      // same browser tab session: stay unlocked after a refresh
+  const s = sessionStorage.getItem("gbw_k"); if (!s) return;
+  try {
+    const k = JSON.parse(s);
+    KEY = {salt: k.salt, key: await crypto.subtle.importKey("raw", new Uint8Array(k.raw), {name: "AES-GCM"}, true, ["decrypt"])};
+    await refresh();
+  } catch (e) { lockNow(); }
+})();
+</script>
+</body>
+</html>
