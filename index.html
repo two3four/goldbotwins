@@ -70,7 +70,7 @@
 
 <main class="wrap">
   <section>
-    <h2>Real results</h2>
+    <h2>Real results · all accounts</h2>
     <div class="grid" id="cards"></div>
   </section>
 
@@ -79,7 +79,7 @@
     <div class="card">
       <div class="bars" id="bars"></div>
       <div class="tablewrap" style="margin-top:14px"><table id="days"></table></div>
-      <p class="muted" style="font-size:13px;margin:12px 0 0">Closed trades only, Pakistan time (UTC+5). Losing days are shown too - nothing is hidden. Amounts in US dollars on a cent account.</p>
+      <p class="muted" style="font-size:13px;margin:12px 0 0">All accounts together: ours plus every partner. Closed trades only, Pakistan time (UTC+5). Losing days are shown too - nothing is hidden. Deposits and withdrawals are not profit. Amounts in US dollars.</p>
     </div>
   </section>
 
@@ -87,8 +87,6 @@
     <h2>Our partners' results</h2>
     <p class="muted" style="margin-top:-6px">Real accounts of people whose accounts the bots trade. Same trades as ours, sized to each balance. Names hidden for privacy.</p>
     <div class="grid" id="pcards"></div>
-    <div class="card" style="margin-top:12px"><div class="tablewrap"><table id="pdays"></table></div>
-      <p class="muted" style="font-size:13px;margin:12px 0 0">Closed trades only, in US dollars. Deposits and withdrawals are not counted as profit.</p></div>
   </section>
 
   <section>
@@ -136,7 +134,15 @@ async function load() {
   let r;
   try { r = await (await fetch(STATIC ? (DATA_URL || "results.json") + "?t=" + Date.now() : "/api/public", {cache:"no-store"})).json(); } catch (e) { $("upd").textContent = "Results unavailable right now"; return; }
   if (r.signup) for (const a of document.querySelectorAll('a[href*="exnessonelink"]')) a.href = r.signup;
-  const D = r.days || [];
+  const OURS = r.days || [];
+  const P = (r.partners || []).filter(p => p.days.length);
+  // ALL accounts together (ours + every partner), day by day
+  const byDay = {};
+  for (const arr of [OURS, ...P.map(p => p.days)]) for (const d of arr) {
+    const x = byDay[d.day] || (byDay[d.day] = {day: d.day, trades: 0, wins: 0, net_usd: 0});
+    x.trades += d.trades; x.wins += d.wins; x.net_usd = Math.round((x.net_usd + d.net_usd) * 100) / 100;
+  }
+  const D = Object.values(byDay).sort((a, b) => a.day < b.day ? -1 : 1);
   const total = D.reduce((x, d) => x + d.net_usd, 0), trades = D.reduce((x, d) => x + d.trades, 0), wins = D.reduce((x, d) => x + d.wins, 0);
   const green = D.filter(d => d.net_usd > 0).length;
   const best = D.reduce((a, d) => !a || d.net_usd > a.net_usd ? d : a, null), worst = D.reduce((a, d) => !a || d.net_usd < a.net_usd ? d : a, null);
@@ -151,10 +157,10 @@ async function load() {
     card("Worst day", worst ? `<span class="${cls(worst.net_usd)}">${usd(worst.net_usd)}</span>` : "–", worst ? dname(worst.day) : "");
   const mx = Math.max(1, ...D.map(d => Math.abs(d.net_usd)));
   $("bars").innerHTML = D.slice(-30).map(d => `<div class="bar ${d.net_usd >= 0 ? "pos" : "neg"}" style="height:${Math.max(3, 100 * Math.abs(d.net_usd) / mx)}%" title="${dname(d.day)}: ${usd(d.net_usd)}"></div>`).join("");
-  $("days").innerHTML = `<tr><th>Day</th><th>Trades</th><th>Win %</th><th>Profit</th></tr>` +
-    D.slice().reverse().map(d => `<tr><td>${dname(d.day)}</td><td>${d.trades}</td><td>${pct(d.wins, d.trades)}</td><td class="${cls(d.net_usd)}"><b>${usd(d.net_usd)}</b></td></tr>`).join("");
-  // partners (anonymous)
-  const P = (r.partners || []).filter(p => p.days.length);
+  const v = (arr, day) => { const d = arr.find(x => x.day === day); return d ? `<span class="${cls(d.net_usd)}">${usd(d.net_usd)}</span>` : `<span class="muted">–</span>`; };
+  $("days").innerHTML = `<tr><th>Day</th><th>Trades</th><th>Win %</th><th>Our account</th>${P.map(p => `<th>${p.name}</th>`).join("")}<th>All accounts</th></tr>` +
+    D.slice().reverse().map(d => `<tr><td>${dname(d.day)}</td><td>${d.trades}</td><td>${pct(d.wins, d.trades)}</td><td>${v(OURS, d.day)}</td>${P.map(p => `<td>${v(p.days, d.day)}</td>`).join("")}<td class="${cls(d.net_usd)}"><b>${usd(d.net_usd)}</b></td></tr>`).join("");
+  // partners (anonymous): one card each
   if (P.length) {
     $("partnersec").style.display = "";
     const sum = p => p.days.reduce((x, d) => x + d.net_usd, 0);
@@ -162,11 +168,6 @@ async function load() {
       const t = sum(p), n = p.days.reduce((x, d) => x + d.trades, 0), w = p.days.reduce((x, d) => x + d.wins, 0);
       return card(p.name, `<span class="${cls(t)}">${usd(t)}</span>`, `${n} trades · ${pct(w, n)} winners · since ${dname(p.days[0].day)}`);
     }).join("") + (P.length > 1 ? card("All partners", `<span class="${cls(P.reduce((x, p) => x + sum(p), 0))}">${usd(P.reduce((x, p) => x + sum(p), 0))}</span>`, "") : "");
-    const allDays = [...new Set([...D.map(d => d.day), ...P.flatMap(p => p.days.map(d => d.day))])].sort().reverse();
-    const v = (arr, day) => { const d = arr.find(x => x.day === day); return d ? `<span class="${cls(d.net_usd)}">${usd(d.net_usd)}</span>` : `<span class="muted">–</span>`; };
-    const tot = day => [D, ...P.map(p => p.days)].reduce((x, a) => x + (a.find(d => d.day === day)?.net_usd || 0), 0);
-    $("pdays").innerHTML = `<tr><th>Day</th><th>Our account</th>${P.map(p => `<th>${p.name}</th>`).join("")}<th>Everyone</th></tr>` +
-      allDays.map(day => `<tr><td>${dname(day)}</td><td>${v(D, day)}</td>${P.map(p => `<td>${v(p.days, day)}</td>`).join("")}<td><b class="${cls(tot(day))}">${usd(tot(day))}</b></td></tr>`).join("");
   }
   const age = r.updated ? Math.round(Date.now() / 1000 - r.updated) : null;
   $("upd").textContent = "Live from the real account" + (age !== null ? ` · updated ${age < 120 ? age + " s" : Math.round(age / 60) + " min"} ago` : "") + (r.open_trades ? ` · ${r.open_trades} trade(s) running now` : "");
