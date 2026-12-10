@@ -79,7 +79,7 @@
     <div class="card">
       <div class="bars" id="bars"></div>
       <div class="tablewrap" style="margin-top:14px"><table id="days"></table></div>
-      <p class="muted" style="font-size:13px;margin:12px 0 0">All accounts together: ours plus every partner. Closed trades only, Pakistan time (UTC+5). Losing days are shown too - nothing is hidden. Deposits and withdrawals are not profit. Amounts in US dollars.</p>
+      <p class="muted" style="font-size:13px;margin:12px 0 0">All accounts together: ours plus every partner. Our account includes our own manual trades (shown separately). Closed trades only, Pakistan time (UTC+5). Losing days are shown too - nothing is hidden. Deposits and withdrawals are not profit. Amounts in US dollars.</p>
     </div>
   </section>
 
@@ -144,12 +144,15 @@ async function load() {
   }
   const D = Object.values(byDay).sort((a, b) => a.day < b.day ? -1 : 1);
   const total = D.reduce((x, d) => x + d.net_usd, 0), trades = D.reduce((x, d) => x + d.trades, 0), wins = D.reduce((x, d) => x + d.wins, 0);
+  const man = d => (d.bots && d.bots.Manual) || 0;                 // our own manual trades (labeled, never hidden)
+  const manTot = OURS.reduce((x, d) => x + man(d), 0);
   const green = D.filter(d => d.net_usd > 0).length;
   const best = D.reduce((a, d) => !a || d.net_usd > a.net_usd ? d : a, null), worst = D.reduce((a, d) => !a || d.net_usd < a.net_usd ? d : a, null);
   const today = D.length ? D[D.length - 1] : null;
   const card = (k, v, h) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div>${h ? `<div class="muted" style="font-size:13px">${h}</div>` : ""}</div>`;
   $("cards").innerHTML =
     card("Total profit", `<span class="${cls(total)}">${usd(total)}</span>`, D.length ? `since ${dname(D[0].day)}` : "") +
+    (manTot ? card("Bots / manual", `<span class="${cls(total - manTot)}">${usd(total - manTot)}</span> <span class="muted" style="font-size:15px">/</span> <span class="${cls(manTot)}">${usd(manTot)}</span>`, "bots / our own manual trades") : "") +
     card("Winning days", `${green} / ${D.length}`, "") +
     card("Trades", trades, `${pct(wins, trades)} winners`) +
     card("Latest day", today ? `<span class="${cls(today.net_usd)}">${usd(today.net_usd)}</span>` : "–", today ? dname(today.day) : "") +
@@ -157,7 +160,8 @@ async function load() {
     card("Worst day", worst ? `<span class="${cls(worst.net_usd)}">${usd(worst.net_usd)}</span>` : "–", worst ? dname(worst.day) : "");
   const mx = Math.max(1, ...D.map(d => Math.abs(d.net_usd)));
   $("bars").innerHTML = D.slice(-30).map(d => `<div class="bar ${d.net_usd >= 0 ? "pos" : "neg"}" style="height:${Math.max(3, 100 * Math.abs(d.net_usd) / mx)}%" title="${dname(d.day)}: ${usd(d.net_usd)}"></div>`).join("");
-  const v = (arr, day) => { const d = arr.find(x => x.day === day); return d ? `<span class="${cls(d.net_usd)}">${usd(d.net_usd)}</span>` : `<span class="muted">–</span>`; };
+  const v = (arr, day) => { const d = arr.find(x => x.day === day); return d ? `<span class="${cls(d.net_usd)}">${usd(d.net_usd)}</span>` +
+    (man(d) ? `<div class="muted" style="font-size:12px">bots ${usd(d.net_usd - man(d))} · manual ${usd(man(d))}</div>` : "") : `<span class="muted">–</span>`; };
   $("days").innerHTML = `<tr><th>Day</th><th>Trades</th><th>Win %</th><th>Our account</th>${P.map(p => `<th>${p.name}</th>`).join("")}<th>All accounts</th></tr>` +
     D.slice().reverse().map(d => `<tr><td>${dname(d.day)}</td><td>${d.trades}</td><td>${pct(d.wins, d.trades)}</td><td>${v(OURS, d.day)}</td>${P.map(p => `<td>${v(p.days, d.day)}</td>`).join("")}<td class="${cls(d.net_usd)}"><b>${usd(d.net_usd)}</b></td></tr>`).join("");
   // partners (anonymous): one card each
