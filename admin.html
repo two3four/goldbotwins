@@ -128,6 +128,7 @@ function show(d) {
   const days = [...new Set(A.flatMap(a => Object.keys(a.days || {})))].sort().reverse();
   const dnet = (a, day) => Object.values((a.days || {})[day] || {}).reduce((x, s) => x + s.net, 0);
   $("view").innerHTML = `
+    ${A.filter(a => a.algo === false).length ? `<div class="card" style="border-color:#a33;background:#4a1212;color:#ffd0d0;font-weight:600">⚠ Algo Trading is OFF in MT5 for: ${A.filter(a => a.algo === false).map(a => esc(a.name)).join(", ")} - no bot or copier trades can open there. Turn the Algo Trading button ON.</div>` : ""}
     ${mins > 30 ? `<div class="card" style="border-color:#6b4e17;color:#f3d08a">Data is ${mins} min old - is the laptop on and the START ALL window open?</div>` : ""}
     <div class="grid">
       ${card(`Balance · ${A.length} accounts`, p$(bal))}
