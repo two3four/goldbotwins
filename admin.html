@@ -171,7 +171,10 @@ function goldInsights(S) {   // US news calendar + #7 Time Machine (from account
   if (T && T.future) {
     const w = T.future.week, mo = T.future.month, s = T.settings || {}, h = T.history || {};
     const age = Math.round((now - T.updated) / 3600);
-    tm = `<div style="opacity:.75;font-size:13px;margin-bottom:8px">${T.runs.toLocaleString()} random futures of #7 from today's balance ${m(T.start_balance).split(" <")[0].replace("+", "")} · lot ${s.lot} · candle ${s.candle_x_atr}× · ${s.max_reentries} re-entries · stop after ${s.losses_per_day} losses · built from ${h.replay_days} replayed days + ${h.live_days} real days · ${age} h ago</div>
+    const dr = T.drift;
+    tm = (dr && dr.alarm ? `<div style="margin-bottom:10px;padding:10px 12px;border-radius:6px;background:#4a1212;border:1px solid #a33;color:#ffd0d0;font-weight:600">⚠ #7 is doing worse than the test: real last ${dr.days} days ${m(dr.real)} - worse than ${dr.worse_than_pct_of_tests}% of test futures (bad case ${m(dr.test_bad_1_in_20)}). The market may have changed: think about pausing #7 or a smaller lot.</div>`
+        : dr ? `<div style="margin-bottom:8px;font-size:13px">✅ #7 real last ${dr.days} days ${m(dr.real)} - inside the normal test range (typical ${m(dr.test_median)}, bad case ${m(dr.test_bad_1_in_20)}).</div>` : "") +
+    `<div style="opacity:.75;font-size:13px;margin-bottom:8px">${T.runs.toLocaleString()} random futures of #7 from today's balance ${m(T.start_balance).split(" <")[0].replace("+", "")} · lot ${s.lot} · candle ${s.candle_x_atr}× · ${s.max_reentries} re-entries · stop after ${s.losses_per_day} losses · built from ${h.replay_days} replayed days + ${h.live_days} real days · ${age} h ago</div>
       <table><tr><th></th><th>Next week (5 days)</th><th>Next month (20 days)</th></tr>
       <tr><td>Chance of a loss</td><td>${w.chance_loss}%</td><td>${mo.chance_loss}%</td></tr>
       <tr><td>Chance of hitting the safety stop (${Math.round(T.floor).toLocaleString()} c)</td><td>${w.chance_hit_floor}%</td><td><b>${mo.chance_hit_floor}%</b></td></tr>
@@ -179,6 +182,7 @@ function goldInsights(S) {   // US news calendar + #7 Time Machine (from account
       <tr><td>Bad case (1 in 20)</td><td>${m(w.bad_1_in_20)}</td><td>${m(mo.bad_1_in_20)}</td></tr>
       <tr><td>Very bad case (1 in 100)</td><td>${m(w.very_bad_1_in_100)}</td><td>${m(mo.very_bad_1_in_100)}</td></tr>
       <tr><td>Deepest dip on the way (1 in 20)</td><td>${m(w.deepest_dip_1_in_20)}</td><td>${m(mo.deepest_dip_1_in_20)}</td></tr></table>
+      ${T.safe_lot && T.safe_lot.lot != null ? `<div style="margin-top:10px;padding:8px 10px;border-radius:6px;background:rgba(96,165,250,.12)">🛟 <b>Safe lot for this balance: ${T.safe_lot.lot}</b> (keeps the chance of hitting the safety stop in a month at or under ${T.safe_lot.max_hit_pct}%). Now: ${s.lot} lot = ${mo.chance_hit_floor}%. Only a suggestion - the bot's lot changes only when you decide.</div>` : ""}
       <div style="opacity:.7;font-size:12px;margin-top:6px">Losing days in history: ${h.losing_days_pct}% · avg day ${m(h.avg_day)}. Replays use 1-minute data and are usually better than real trading. Not a promise.</div>`;
   }
   return `<div class="card" style="margin-bottom:16px;overflow-x:auto"><h2>Upcoming US news (moves gold)</h2>${news}</div>
