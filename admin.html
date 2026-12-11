@@ -144,6 +144,7 @@ function show(d) {
     <div class="card"><h2>Open trades</h2>${openRows.length ? `<table><tr><th>Account</th><th>Bot</th><th>Side</th><th>Lots</th><th>Open</th><th>SL</th><th>TP</th><th>P/L</th></tr>${openRows.join("")}</table>` : `<div class="muted">No open trades.</div>`}</div>
     <div class="card"><h2>Profit per bot (${win} days)</h2><table><tr><th>Bot</th>${A.map(a => `<th>${esc(a.name)}</th>`).join("")}<th>All</th></tr>
       ${bots.map(b => { const all = X.reduce((x, s) => x + (s.allS.per[b]?.net || 0), 0); return `<tr><td><b>${esc(BOT[b] || b)}</b></td>${X.map(s => { const p = s.allS.per[b]; return `<td>${p ? c$(p.net) + `<div class="muted">${p.trades} tr · ${pct(p.wins, p.trades)}</div>` : "–"}</td>`; }).join("")}<td><b>${c$(all)}</b></td></tr>`; }).join("")}</table></div>
+    ${goldInsights(S)}
     <div class="card"><h2>Profit by day (Pakistan time)</h2><table><tr><th>Day</th>${A.map(a => `<th>${esc(a.name)}</th>`).join("")}<th>All</th></tr>
       ${days.map(day => `<tr><td>${day}</td>${A.map(a => `<td>${(a.days || {})[day] ? c$(dnet(a, day)) : "–"}</td>`).join("")}<td><b>${c$(A.reduce((x, a) => x + dnet(a, day), 0))}</b></td></tr>`).join("")}</table></div>
     <div class="muted">View only. To start/stop bots or change settings use the dashboard on the laptop (http://127.0.0.1:8765/admin). Refreshes every 2 min; the laptop uploads every 10 min.</div>`;
@@ -156,6 +157,33 @@ function show(d) {
     await refresh();
   } catch (e) { lockNow(); }
 })();
+function goldInsights(S) {   // US news calendar + #7 Time Machine (from accounts_summary.json)
+  const e = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+  const m = c => `<span style="color:${c < 0 ? "#f87171" : "#4ade80"}">${c < 0 ? "-" : "+"}$${(Math.abs(c) / 100).toFixed(2)}</span> <span style="opacity:.6;font-size:12px">(${Math.round(c).toLocaleString()} c)</span>`;
+  const N = S.news || [], T = S.timemachine;
+  const now = Date.now() / 1000;
+  const news = N.length ? `<table><tr><th>When (Pakistan)</th><th>Impact</th><th>US news</th><th>In</th></tr>${N.map(x => {
+      const h = (x.ts - now) / 3600, soon = h > -0.5 && h < 2;
+      return `<tr style="${soon ? "background:rgba(248,113,113,.15)" : ""}"><td>${e(x.pkt)}</td><td style="color:${x.impact === "High" ? "#f87171" : "#fbbf24"}">${e(x.impact)}</td><td>${e(x.title)}</td><td>${h < 0 ? "now" : h < 1 ? Math.round(h * 60) + " min" : Math.round(h) + " h"}</td></tr>`; }).join("")}</table>
+      <div style="opacity:.7;font-size:12px;margin-top:6px">Gold jumps on these. #7 pauses new trades 10 min before 8:30 and 10:00 New York time. Red rows = within 2 hours.</div>`
+    : `<div style="opacity:.7">No high/medium US news in the next 3 days (calendar refreshes every hour).</div>`;
+  let tm = `<div style="opacity:.7">Time Machine report not ready yet (runs once a day).</div>`;
+  if (T && T.future) {
+    const w = T.future.week, mo = T.future.month, s = T.settings || {}, h = T.history || {};
+    const age = Math.round((now - T.updated) / 3600);
+    tm = `<div style="opacity:.75;font-size:13px;margin-bottom:8px">${T.runs.toLocaleString()} random futures of #7 from today's balance ${m(T.start_balance).split(" <")[0].replace("+", "")} · lot ${s.lot} · candle ${s.candle_x_atr}× · ${s.max_reentries} re-entries · stop after ${s.losses_per_day} losses · built from ${h.replay_days} replayed days + ${h.live_days} real days · ${age} h ago</div>
+      <table><tr><th></th><th>Next week (5 days)</th><th>Next month (20 days)</th></tr>
+      <tr><td>Chance of a loss</td><td>${w.chance_loss}%</td><td>${mo.chance_loss}%</td></tr>
+      <tr><td>Chance of hitting the safety stop (${Math.round(T.floor).toLocaleString()} c)</td><td>${w.chance_hit_floor}%</td><td><b>${mo.chance_hit_floor}%</b></td></tr>
+      <tr><td>Typical result</td><td>${m(w.median)}</td><td>${m(mo.median)}</td></tr>
+      <tr><td>Bad case (1 in 20)</td><td>${m(w.bad_1_in_20)}</td><td>${m(mo.bad_1_in_20)}</td></tr>
+      <tr><td>Very bad case (1 in 100)</td><td>${m(w.very_bad_1_in_100)}</td><td>${m(mo.very_bad_1_in_100)}</td></tr>
+      <tr><td>Deepest dip on the way (1 in 20)</td><td>${m(w.deepest_dip_1_in_20)}</td><td>${m(mo.deepest_dip_1_in_20)}</td></tr></table>
+      <div style="opacity:.7;font-size:12px;margin-top:6px">Losing days in history: ${h.losing_days_pct}% · avg day ${m(h.avg_day)}. Replays use 1-minute data and are usually better than real trading. Not a promise.</div>`;
+  }
+  return `<div class="card" style="margin-bottom:16px;overflow-x:auto"><h2>Upcoming US news (moves gold)</h2>${news}</div>
+    <div class="card" style="margin-bottom:16px;overflow-x:auto"><h2>Time Machine · bot #7</h2>${tm}</div>`;
+}
 </script>
 </body>
 </html>
